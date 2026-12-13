@@ -1,0 +1,156 @@
+# Whop Hunter Configuration Example
+# Copy to ~/.whop-hunter/config.yaml or ./whop-hunter.yaml
+# NEVER store raw API keys in this file if committed to version control.
+# Use environment variables (e.g. WHOP_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, OMNIROUTE_API_KEY).
+
+storage:
+  data_dir: "~/.whop-hunter"
+  db_path: "~/.whop-hunter/whop_hunter.db"
+  workspace_dir: "~/.whop-hunter/workspaces"
+  log_file: "~/.whop-hunter/whop_hunter.log"
+
+whop:
+  # Supported integration modes:
+  # - "chrome_mcp" (default): uses user's already logged-in Chrome browser via Chrome MCP (NO WHOP_API_KEY required)
+  # - "api": uses official Whop Developer API v1 with WHOP_API_KEY
+  # - "hybrid": uses Chrome MCP for Content Rewards + Whop API v1 for payout reconciliation
+  integration_mode: "chrome_mcp"
+  # Only used when integration_mode is "api" or "hybrid":
+  environment: "${WHOP_ENVIRONMENT:-sandbox}"
+  api_key_env: "WHOP_API_KEY"
+  webhook_secret_env: "WHOP_WEBHOOK_SECRET"
+  api_version_date: "2026-08-14"
+  # Stay safely under Whop's 600 req/min limit
+  max_requests_per_minute: 300
+  timeout_seconds: 20
+
+chrome_mcp:
+  enabled: true
+  allowed_origins:
+    - "https://contentrewards.com"
+    - "https://whop.com"
+  stop_on_login_or_captcha: true
+
+content_rewards:
+  discover_url: "https://contentrewards.com/c/discover"
+  request_delay_seconds: 2.0
+  user_agent: "WhopHunter/1.0 (+https://github.com/whop-hunter/whop-hunter)"
+  # Optional local JSON/YAML feed files for private/authorized campaigns
+  local_feeds: []
+
+ai:
+  # Supported providers: anthropic, gemini, omniroute, openai_compatible, heuristic
+  default_provider: "heuristic"
+  providers:
+    anthropic:
+      api_key_env: "ANTHROPIC_API_KEY"
+      endpoint: "https://api.anthropic.com/v1/messages"
+      models:
+        fast: "claude-haiku-4-5"
+        reasoning: "claude-sonnet-4-6"
+        creative: "claude-sonnet-4-6"
+        reviewer: "claude-sonnet-4-6"
+      temperature: 0.3
+      max_tokens: 2048
+    gemini:
+      api_key_env: "GEMINI_API_KEY"
+      endpoint: "https://generativelanguage.googleapis.com/v1beta"
+      models:
+        fast: "gemini-2.5-flash"
+        reasoning: "gemini-2.5-pro"
+        creative: "gemini-2.5-pro"
+        reviewer: "gemini-2.5-flash"
+      temperature: 0.3
+      max_tokens: 2048
+    omniroute:
+      api_key_env: "OMNIROUTE_API_KEY"
+      endpoint: "${OMNIROUTE_BASE_URL:-http://localhost:20128/v1}/chat/completions"
+      models:
+        fast: "fast"
+        reasoning: "reasoning"
+        creative: "creative"
+        reviewer: "reviewer"
+      temperature: 0.3
+      max_tokens: 2048
+    openai_compatible:
+      api_key_env: "OPENAI_API_KEY"
+      endpoint: "${OPENAI_BASE_URL:-https://api.openai.com/v1}/chat/completions"
+      models:
+        fast: "gpt-4o-mini"
+        reasoning: "gpt-4o"
+        creative: "gpt-4o"
+        reviewer: "gpt-4o-mini"
+      temperature: 0.3
+      max_tokens: 2048
+
+scoring:
+  weights:
+    revenue_potential: 0.25
+    acceptance_probability: 0.25
+    competition_level: 0.20
+    production_difficulty: 0.15
+    time_efficiency: 0.15
+  min_score_threshold: 55.0
+  min_budget_remaining_usd: 250.0
+  min_effective_cpm_usd: 0.50
+  max_expected_views_for_review: 15000
+
+clipping:
+  target_width: 1080
+  target_height: 1920
+  target_fps: 30
+  min_clip_seconds: 15.0
+  max_clip_seconds: 58.0
+  target_clips_per_source: 3
+  remove_silence: true
+  silence_noise_db: -35.0
+  min_silence_duration: 0.65
+  audio_loudness_lufs: -14.0
+  subtitle_style:
+    font_name: "DejaVu Sans"
+    font_size: 62
+    primary_color: "&H00FFFFFF"
+    highlight_color: "&H0000D7FF"
+    outline_color: "&H00000000"
+    outline_width: 4
+    margin_v: 340
+  transcription:
+    # Supported: auto, faster_whisper, openai_whisper, srt_file, heuristic
+    backend: "auto"
+    model_size: "base"
+    language: "en"
+  qc:
+    min_duration_sec: 8.0
+    max_duration_sec: 65.0
+    min_audio_mean_db: -42.0
+    max_retry_attempts: 2
+
+safety:
+  # Explicit human approval gates (NEVER disable without understanding platform rules)
+  require_approval_first_public_post: true
+  require_approval_binding_terms: true
+  require_approval_spending: true
+  require_approval_security_changes: true
+  require_approval_irreversible_actions: true
+  # Authorized autonomous publishing policy (only active after explicit user opt-in)
+  autonomous_publishing:
+    enabled: false
+    allowed_platforms: []
+    max_posts_per_day_per_platform: 3
+    require_qc_pass: true
+    enforce_30_min_submission_sla: true
+
+worker:
+  # Modes: continuous, scheduled, manual
+  mode: "manual"
+  discover_interval_seconds: 1800
+  execute_interval_seconds: 60
+  monitor_interval_seconds: 900
+  max_concurrent_jobs: 2
+  max_retries: 3
+  retry_backoff_seconds: 60
+  daily_report_hour_utc: 23
+
+dashboard:
+  host: "127.0.0.1"
+  port: 8787

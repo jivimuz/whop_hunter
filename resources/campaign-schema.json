@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://whop-hunter.dev/schemas/campaign.schema.json",
+  "title": "Whop Hunter Campaign",
+  "description": "Normalized schema for paid campaigns discovered from Content Rewards or Whop communities.",
+  "type": "object",
+  "required": [
+    "external_id",
+    "source",
+    "name",
+    "url",
+    "creator",
+    "payment_model",
+    "status"
+  ],
+  "properties": {
+    "external_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable unique identifier (e.g. Content Rewards UUID or Whop campaign slug)."
+    },
+    "source": {
+      "type": "string",
+      "enum": ["content_rewards", "whop_community", "local_feed", "manual"],
+      "description": "Origin adapter that discovered this campaign."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "url": {
+      "type": "string",
+      "format": "uri"
+    },
+    "creator": {
+      "type": "string",
+      "minLength": 1
+    },
+    "creator_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "category": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "required_tasks": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "payment_model": {
+      "type": "string",
+      "enum": ["cpm", "pool", "per_post", "retainer", "fixed_bounty", "unknown"]
+    },
+    "currency": {
+      "type": "string",
+      "default": "USD"
+    },
+    "cpm_usd": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "cpm_max_usd": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "flat_fee_bonus_usd": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "creator_fee_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 10.0
+    },
+    "budget_total_usd": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "budget_spent_usd": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "budget_remaining_usd": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "min_payout_usd": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "max_payout_usd": {
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "deadline": {
+      "type": ["string", "null"],
+      "description": "ISO-8601 timestamp or null if open until budget depletes."
+    },
+    "eligibility_requirements": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "content_restrictions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "required_platforms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["tiktok", "instagram", "youtube", "x", "linkedin", "whop", "other"]
+      }
+    },
+    "required_format": {
+      "type": "object",
+      "properties": {
+        "aspect_ratio": { "type": "string" },
+        "min_duration_sec": { "type": ["number", "null"] },
+        "max_duration_sec": { "type": ["number", "null"] },
+        "content_type": { "type": "string" }
+      }
+    },
+    "submission_instructions": {
+      "type": "string"
+    },
+    "performance_requirements": {
+      "type": "string"
+    },
+    "source_materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string" },
+          "url": { "type": "string" },
+          "local_path": { "type": "string" },
+          "requires_join": { "type": "boolean" },
+          "authorized": { "type": "boolean" }
+        }
+      }
+    },
+    "competition_indicators": {
+      "type": "object",
+      "properties": {
+        "participants_count": { "type": ["integer", "null"] },
+        "clips_count": { "type": ["integer", "null"] },
+        "budget_utilization_pct": { "type": ["number", "null"] },
+        "evidence_note": { "type": "string" }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "paused", "expired", "budget_depleted", "unknown"]
+    },
+    "discovered_at": {
+      "type": "string"
+    }
+  }
+}
