@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Unified CLI entrypoint implementing every `/whop-hunter` slash command.
 
-Supported commands:
-  /whop-hunter              -> run (autonomous workflow)
+One-command continuous launch (auto-bootstraps config + DB + loops forever):
+  whop-hunter                     -> auto-setup & continuous autonomous loop
+  whop-hunter --background        -> start detached background loop (+ live dashboard)
+  whop-hunter start               -> alias for default continuous loop
+  whop-hunter --once              -> run a single autonomous cycle and exit
+
+Supported subcommands:
+  /whop-hunter [start|run]  -> one-command continuous autonomous workflow (default)
   /whop-hunter discover     -> discover
   /whop-hunter analyze      -> analyze
   /whop-hunter execute      -> execute
@@ -11,9 +17,10 @@ Supported commands:
   /whop-hunter monitor      -> monitor
   /whop-hunter earnings     -> earnings
   /whop-hunter status       -> status
+  /whop-hunter logs         -> tail background worker logs
   /whop-hunter pause        -> pause
   /whop-hunter resume       -> resume
-  /whop-hunter stop         -> stop
+  /whop-hunter stop         -> stop (halts loop + background daemon)
   /whop-hunter report       -> report
   /whop-hunter approve      -> approve (grant explicit safety approval)
   /whop-hunter setup        -> setup (environment diagnostics)
@@ -38,7 +45,11 @@ if str(SKILL_ROOT) not in sys.path:
 from campaign_analyzer import CampaignAnalyzer
 from campaign_discovery import CampaignDiscoveryEngine
 from revenue_tracker import RevenueTracker
-from scheduler import AutonomousWorker
+from scheduler import (
+    AutonomousWorker,
+    start_background_worker,
+    stop_background_worker,
+)
 from setup import run_diagnostics
 from submission_manager import SubmissionManager
 from video_clipper import VideoClippingEngine
@@ -52,17 +63,54 @@ from whop_hunter.safety import ApprovalPolicyGuard
 from whop_hunter.storage import Storage
 
 
+def _add_loop_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--mode",
+        choices=["continuous", "scheduled", "manual"],
+        default=None,
+        help="Worker loop mode (default: continuous from config)",
+    )
+    parser.add_argument(
+        "--max-cycles",
+        type=int,
+        default=0,
+        help="Max loop iterations (0 = run continuously forever until stopped)",
+    )
+    parser.add_argument("--once", action="store_true", help="Run exactly 1 cycle and exit")
+    parser.add_argument(
+        "-d",
+        "--background",
+        "--daemon",
+        action="store_true",
+        dest="background",
+        help="Run the continuous loop in the background and return immediately",
+    )
+    parser.add_argument("--dashboard", action="store_true", default=None, help="Also start the live local web dashboard")
+    parser.add_argument("--no-dashboard", action="store_false", dest="dashboard", help="Disable auto-starting the local web dashboard")
+    parser.add_argument("--no-public", action="store_true", help="Skip live public Content Rewards Discover fetch")
+    parser.add_argument("--interval", type=float, default=None, help="Seconds between execution cycles")
+    parser.add_argument("--discover-interval", type=float, default=None, help="Seconds between discovery sweeps")
+    parser.add_argument("--max-tasks", type=int, default=None, help="Max tasks executed per cycle")
+    parser.add_argument("--source-dir", default=None, help="Watched directory for authorized campaign source videos")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="whop-hunter", description="Whop Hunter — Autonomous Campaign Execution Agent")
+    parser = argparse.ArgumentParser(
+        prog="whop-hunter",
+        description="Whop Hunter — One-Command Continuous Autonomous Campaign Execution Agent",
+    )
     parser.add_argument("--config", help="Path to YAML config file")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
+    # Allow one-command shortcuts directly on root: `whop-hunter --background`, `whop-hunter --once`, etc.
+    _add_loop_args(parser)
+
     sub = parser.add_subparsers(dest="command")
 
-    # run (default /whop-hunter)
-    p_run = sub.add_parser("run", help="Start autonomous campaign workflow")
-    p_run.add_argument("--mode", choices=["continuous", "scheduled", "manual"], default="manual")
-    p_run.add_argument("--max-cycles", type=int, default=1)
-    p_run.add_argument("--no-public", action="store_true")
+    # run / start (default one-command continuous loop)
+    p_run = sub.add_parser("run", help="Start one-command continuous autonomous campaign loop")
+    _add_loop_args(p_run)
+    p_start = sub.add_parser("start", help="Alias for `run` — bootstrap and start continuous loop")
+    _add_loop_args(p_start)
 
     # discover
     p_disc = sub.add_parser("discover", help="Search for new campaigns")
@@ -112,11 +160,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_earn.add_argument("--period", choices=["daily", "weekly", "monthly", "all"], default="all")
     p_earn.add_argument("--sync-whop", action="store_true")
 
-    # status / pause / resume / stop
-    sub.add_parser("status", help="Show current worker status")
+    # status / logs / pause / resume / stop
+    sub.add_parser("status", help="Show current worker and daemon status")
+    p_logs = sub.add_parser("logs", help="Show recent lines from the continuous worker log")
+    p_logs.add_argument("-n", "--lines", type=int, default=60)
     sub.add_parser("pause", help="Pause autonomous execution")
     sub.add_parser("resume", help="Resume autonomous execution")
-    p_stop = sub.add_parser("stop", help="Safely stop all active workers")
+    p_stop = sub.add_parser("stop", help="Safely stop all active workers and background daemon")
     p_stop.add_argument("--emergency", action="store_true")
 
     # report
@@ -160,7 +210,10 @@ def main(argv: list[str] | None = None) -> int:
     cmd = args.command or "run"
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    cfg = Config.load(args.config)
+    # Auto-bootstrap user config, runtime directories, and SQLite DB on every command (zero manual setup)
+    cfg = Config.load(args.config, auto_init=True)
+    if getattr(args, "source_dir", None):
+        cfg.raw.setdefault("storage", {})["sources_dir"] = str(Path(args.source_dir).expanduser().resolve())
     cfg.ensure_dirs()
     storage = Storage(cfg.get("storage.db_path"))
 
@@ -282,6 +335,15 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(worker.status(), indent=2))
         return 0
 
+    if cmd == "logs":
+        log_path = Path(cfg.get("storage.log_file"))
+        if not log_path.exists():
+            print(f"No log file yet at {log_path}")
+            return 0
+        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        print("\n".join(lines[-max(1, int(args.lines)) :]))
+        return 0
+
     if cmd == "pause":
         worker = AutonomousWorker(cfg, storage)
         print(json.dumps(worker.pause(), indent=2))
@@ -293,8 +355,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if cmd == "stop":
-        worker = AutonomousWorker(cfg, storage)
-        print(json.dumps(worker.stop(emergency=getattr(args, "emergency", False)), indent=2))
+        res = stop_background_worker(cfg, storage, emergency=getattr(args, "emergency", False))
+        print(json.dumps(res, indent=2))
         return 0
 
     if cmd == "approve":
@@ -328,13 +390,43 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn.run(create_app(cfg), host=host, port=port, log_level="info")
         return 0
 
-    # default: run
+    # default: run / start — One-Command Continuous Autonomous Loop
+    mode = getattr(args, "mode", None) or str(cfg.get("worker.mode", "continuous"))
+    once = bool(getattr(args, "once", False))
+    max_cycles = 1 if once else int(getattr(args, "max_cycles", 0))
+    no_public = bool(getattr(args, "no_public", False))
+    background = bool(getattr(args, "background", False))
+    dash_flag = getattr(args, "dashboard", None)
+    with_dashboard = bool(cfg.get("dashboard.auto_start", True)) if dash_flag is None else bool(dash_flag)
+    # Do not auto-start dashboard for short bounded `--once` / `--max-cycles N` runs unless explicitly requested
+    if dash_flag is None and (once or max_cycles > 0):
+        with_dashboard = False
+
+    if background:
+        info = start_background_worker(
+            cfg,
+            cli_script=Path(__file__).resolve(),
+            config_path=args.config,
+            with_dashboard=with_dashboard,
+            no_public=no_public,
+            interval=getattr(args, "interval", None),
+            discover_interval=getattr(args, "discover_interval", None),
+            source_dir=getattr(args, "source_dir", None),
+        )
+        print(json.dumps(info, indent=2))
+        return 0 if (info.get("started") or info.get("already_running")) else 1
+
     worker = AutonomousWorker(cfg, storage)
-    mode = getattr(args, "mode", "manual")
-    max_cycles = getattr(args, "max_cycles", 1)
-    no_public = getattr(args, "no_public", False)
     cycles = None if (mode in ("continuous", "scheduled") and max_cycles == 0) else max_cycles
-    res = worker.run_loop(mode=mode, max_cycles=cycles, include_public_cr=not no_public)
+    res = worker.run_loop(
+        mode=mode,
+        max_cycles=cycles,
+        include_public_cr=not no_public,
+        with_dashboard=with_dashboard,
+        discover_interval_override=getattr(args, "discover_interval", None),
+        execute_interval_override=getattr(args, "interval", None),
+        max_tasks_per_cycle=getattr(args, "max_tasks", None),
+    )
     print(json.dumps(res, indent=2))
     return 0
 

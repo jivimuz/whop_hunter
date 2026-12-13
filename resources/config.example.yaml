@@ -7,7 +7,9 @@ storage:
   data_dir: "~/.whop-hunter"
   db_path: "~/.whop-hunter/whop_hunter.db"
   workspace_dir: "~/.whop-hunter/workspaces"
+  sources_dir: "~/.whop-hunter/sources"
   log_file: "~/.whop-hunter/whop_hunter.log"
+  pid_file: "~/.whop-hunter/worker.pid"
 
 whop:
   # Supported integration modes:
@@ -141,16 +143,18 @@ safety:
     enforce_30_min_submission_sla: true
 
 worker:
-  # Modes: continuous, scheduled, manual
-  mode: "manual"
+  # Modes: continuous (default one-command autonomous loop), scheduled, manual
+  mode: "continuous"
   discover_interval_seconds: 1800
   execute_interval_seconds: 60
   monitor_interval_seconds: 900
   max_concurrent_jobs: 2
+  max_tasks_per_cycle: 3
   max_retries: 3
   retry_backoff_seconds: 60
   daily_report_hour_utc: 23
 
 dashboard:
+  auto_start: true
   host: "127.0.0.1"
   port: 8787

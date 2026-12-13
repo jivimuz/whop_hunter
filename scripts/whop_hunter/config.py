@@ -60,10 +60,26 @@ class Config:
         storage["data_dir"] = data_dir
         storage["db_path"] = _expand_path(storage.get("db_path", f"{data_dir}/whop_hunter.db"))
         storage["workspace_dir"] = _expand_path(storage.get("workspace_dir", f"{data_dir}/workspaces"))
+        storage["sources_dir"] = _expand_path(storage.get("sources_dir", f"{data_dir}/sources"))
         storage["log_file"] = _expand_path(storage.get("log_file", f"{data_dir}/whop_hunter.log"))
+        storage["pid_file"] = _expand_path(storage.get("pid_file", f"{data_dir}/worker.pid"))
 
     @classmethod
-    def load(cls, config_path: str | Path | None = None) -> "Config":
+    def ensure_user_config(cls, target_path: Path | None = None) -> Path | None:
+        """Auto-initialize ~/.whop-hunter/config.yaml on first run for zero-setup one-command start."""
+        dest = target_path or DEFAULT_USER_CONFIG
+        if dest.exists() or not DEFAULT_EXAMPLE_CONFIG.exists():
+            return dest if dest.exists() else None
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(DEFAULT_EXAMPLE_CONFIG.read_bytes())
+        try:
+            os.chmod(dest, 0o600)
+        except OSError:
+            pass
+        return dest
+
+    @classmethod
+    def load(cls, config_path: str | Path | None = None, *, auto_init: bool = False) -> "Config":
         """Load configuration merging defaults with user/project config file."""
         base: dict[str, Any] = {}
         if DEFAULT_EXAMPLE_CONFIG.exists():
@@ -79,6 +95,8 @@ class Config:
             candidate = Path("./whop-hunter.yaml")
         elif DEFAULT_USER_CONFIG.exists():
             candidate = DEFAULT_USER_CONFIG
+        elif auto_init and not os.environ.get("WHOP_HUNTER_DATA_DIR") and not os.environ.get("WHOP_HUNTER_DB"):
+            candidate = cls.ensure_user_config(DEFAULT_USER_CONFIG)
 
         merged = base
         if candidate and candidate.exists():
@@ -95,7 +113,9 @@ class Config:
             if "WHOP_HUNTER_DB" not in os.environ:
                 merged["storage"]["db_path"] = str(Path(data_dir) / "whop_hunter.db")
             merged["storage"]["workspace_dir"] = str(Path(data_dir) / "workspaces")
+            merged["storage"]["sources_dir"] = str(Path(data_dir) / "sources")
             merged["storage"]["log_file"] = str(Path(data_dir) / "whop_hunter.log")
+            merged["storage"]["pid_file"] = str(Path(data_dir) / "worker.pid")
 
         return cls(merged, config_path=candidate)
 
@@ -120,7 +140,7 @@ class Config:
 
     def ensure_dirs(self) -> None:
         """Ensure runtime directories exist with safe owner-only permissions."""
-        for key in ("storage.data_dir", "storage.workspace_dir"):
+        for key in ("storage.data_dir", "storage.workspace_dir", "storage.sources_dir"):
             p = Path(self.get(key))
             p.mkdir(parents=True, exist_ok=True)
             try:
@@ -131,6 +151,8 @@ class Config:
         db_parent.mkdir(parents=True, exist_ok=True)
         log_parent = Path(self.get("storage.log_file")).parent
         log_parent.mkdir(parents=True, exist_ok=True)
+        pid_parent = Path(self.get("storage.pid_file")).parent
+        pid_parent.mkdir(parents=True, exist_ok=True)
 
     def redacted_summary(self) -> dict[str, Any]:
         """Return safe config summary with all credential fields redacted."""

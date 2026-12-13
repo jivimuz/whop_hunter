@@ -2,6 +2,17 @@
 
 All notable changes to **Whop Hunter** are documented in this file.
 
+## [1.1.0] - 2026-12-13
+
+### Added
+- **One-Command Autonomous Launch (`whop-hunter` / `/whop-hunter`)**: Auto-bootstraps `~/.whop-hunter/config.yaml`, runtime directories, watched source folder (`~/.whop-hunter/sources`), SQLite database, optional live dashboard, and continuous looping in a single command (`--background` / `-d` for detached daemon mode, `--once` for single-cycle runs, `logs` command to tail worker output).
+- **Watched Source Folder & Auto-Unblocking**: Automatically detects local authorized videos placed in `~/.whop-hunter/sources` (by campaign ID, external ID, or name slug) and resumes paused `awaiting_source_material` tasks on the next cycle.
+- **Resilient Continuous Loop & Multi-Task Cycles**: Transient cycle errors are logged and recovered without terminating the worker; unbounded loops retain bounded history in memory and emit per-cycle progress logs; executes up to `worker.max_tasks_per_cycle` tasks per cycle.
+
+### Fixed
+- **Paused Campaign Re-Enqueue Stall**: `enqueue_best_campaign()` now excludes paused/failed campaigns from duplicate re-selection and prioritizes immediately executable campaigns ahead of video campaigns awaiting source footage.
+- **Claude Code Plugin Manifests**: Included `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` in the repository root.
+
 ## [1.0.0] - 2026-12-13
 
 ### Added

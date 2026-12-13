@@ -125,46 +125,51 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 
 ---
 
-## Commands & Example Workflows
+## One-Command Quick Start (Auto-Bootstrap & Continuous Loop)
+
+Run **one command** to automatically initialize config/DB, launch the live dashboard, and loop continuously discovering, scoring, executing, and monitoring campaigns:
 
 ```bash
-# 1. Verify tools, FFmpeg, DB, and Whop API status
+# Foreground continuous autonomous loop (Ctrl+C to stop cleanly)
+whop-hunter
+# or without installing:
+python3 scripts/whop_hunter_cli.py
+
+# Detached background daemon (+ live web dashboard at http://127.0.0.1:8787)
+whop-hunter --background
+
+# Monitor or control the running loop anytime
+whop-hunter status
+whop-hunter logs -n 80
+whop-hunter pause
+whop-hunter resume
+whop-hunter stop
+```
+
+> **Automatic Video Source Watching:** Drop authorized footage into `~/.whop-hunter/sources/` named with the campaign ID, external ID, or slug (e.g. `campaign_1.mp4`) and the running loop automatically unblocks paused clipping tasks, generates 9:16 QC-verified shorts, and prepares submission packages on the next cycle.
+
+---
+
+## Individual Commands & Advanced Workflows
+
+```bash
+# Single-cycle test run (no infinite loop)
+python3 scripts/whop_hunter_cli.py --once
+
+# Custom loop cadence or watched source directory
+python3 scripts/whop_hunter_cli.py --background --interval 30 --discover-interval 900 --source-dir ~/footage
+
+# Diagnostics / manual step-by-step subcommands
 python3 scripts/whop_hunter_cli.py setup
-
-# 2. Discover live public Content Rewards campaigns
 python3 scripts/whop_hunter_cli.py discover --limit 30
-
-# 3. Score, filter, and rank eligible opportunities
 python3 scripts/whop_hunter_cli.py analyze --top 10
-
-# 4. Run 4-stage video clipping engine on an authorized source video
-python3 scripts/whop_hunter_cli.py clip \
-  --source ./authorized_podcast.mp4 \
-  --transcript ./authorized_podcast.srt \
-  --out ./out_clips
-
-# 5. Execute highest-ranked campaign (or specific campaign ID)
+python3 scripts/whop_hunter_cli.py clip --source ./authorized_podcast.mp4 --transcript ./authorized_podcast.srt --out ./out_clips
 python3 scripts/whop_hunter_cli.py execute --campaign-id 1 --source ./authorized_podcast.mp4
-
-# 6. Explicitly approve first-time public posting (safety gate)
 python3 scripts/whop_hunter_cli.py approve --action first_public_post --target submission:1
-
-# 7. Record live post URL (validates 30-min Content Rewards SLA & duplicate hash guard)
 python3 scripts/whop_hunter_cli.py submit --submission-id 1 --post-url https://www.tiktok.com/@you/video/123
-
-# 8. Monitor status, track staged earnings, and generate report
 python3 scripts/whop_hunter_cli.py monitor
 python3 scripts/whop_hunter_cli.py earnings --sync-whop
 python3 scripts/whop_hunter_cli.py report --period daily
-
-# 9. Control autonomous worker loop
-python3 scripts/whop_hunter_cli.py run --mode continuous --max-cycles 0
-python3 scripts/whop_hunter_cli.py status
-python3 scripts/whop_hunter_cli.py pause
-python3 scripts/whop_hunter_cli.py resume
-python3 scripts/whop_hunter_cli.py stop
-
-# 10. Optional local web dashboard
 python3 scripts/whop_hunter_cli.py dashboard --port 8787
 ```
 

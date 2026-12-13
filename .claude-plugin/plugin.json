@@ -1,0 +1,22 @@
+{
+  "name": "whop-hunter",
+  "version": "1.1.0",
+  "description": "One-command autonomous Whop & Content Rewards campaign hunter, video clipper, QC verifier, and revenue tracker that loops continuously.",
+  "author": {
+    "name": "jivimuz"
+  },
+  "repository": "https://github.com/jivimuz/whop_hunter",
+  "license": "MIT",
+  "keywords": [
+    "whop",
+    "content-rewards",
+    "clipping",
+    "autonomous",
+    "campaigns",
+    "ffmpeg",
+    "chrome-mcp"
+  ],
+  "skills": [
+    "."
+  ]
+}

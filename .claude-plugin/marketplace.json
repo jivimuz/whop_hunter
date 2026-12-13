@@ -1,0 +1,19 @@
+{
+  "name": "whop-hunter-marketplace",
+  "owner": {
+    "name": "jivimuz"
+  },
+  "metadata": {
+    "description": "Self-hosted marketplace for Whop Hunter — one-command continuous autonomous Whop & Content Rewards campaign execution plugin.",
+    "version": "1.1.0"
+  },
+  "plugins": [
+    {
+      "name": "whop-hunter",
+      "source": "./",
+      "description": "One-command autonomous Whop & Content Rewards campaign hunter, 9:16 video clipper, QC verifier, and continuous execution loop.",
+      "version": "1.1.0",
+      "license": "MIT"
+    }
+  ]
+}

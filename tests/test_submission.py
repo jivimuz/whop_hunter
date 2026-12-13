@@ -256,3 +256,114 @@ def test_agent_skills_and_claude_plugin_manifests_valid() -> None:
         "references/safety-policy.md",
     ):
         assert (ROOT / ref_file).exists(), f"Missing reference file: {ref_file}"
+
+
+def test_continuous_loop_prioritizes_ready_tasks_skips_paused_and_recovers_errors(tmp_path: Path) -> None:
+    """Verify 1-command continuous loop executes ready campaigns without stalling on paused video tasks and recovers from transient errors."""
+    cfg, storage = _setup_env(tmp_path)
+
+    # Seed 1 video_clipping campaign (no local source yet) with higher score + 1 copywriting campaign (ready now)
+    vid_id, _ = storage.upsert_campaign(
+        {
+            "external_id": "vid-needs-source-1",
+            "source": "local_feed",
+            "name": "High Score Video Clipping",
+            "url": "https://contentrewards.com/c/campaigns/vid-needs-source-1",
+            "creator": "Brand A",
+            "payment_model": "cpm",
+            "cpm_usd": 2.5,
+            "budget_remaining_usd": 8000.0,
+            "required_platforms": ["tiktok"],
+            "status": "active",
+        }
+    )
+    storage.update_campaign_analysis(vid_id, task_type="video_clipping", eligible=True, exclusion_reasons=[], score=92.0, score_breakdown={})
+
+    copy_id, _ = storage.upsert_campaign(
+        {
+            "external_id": "copy-ready-now-1",
+            "source": "local_feed",
+            "name": "Ready Copywriting Campaign",
+            "url": "https://contentrewards.com/c/campaigns/copy-ready-now-1",
+            "creator": "Brand B",
+            "description": "Write clear promotional landing copy for Brand B's creator product launch.",
+            "payment_model": "per_post",
+            "budget_remaining_usd": 4000.0,
+            "required_platforms": ["x"],
+            "status": "active",
+        }
+    )
+    storage.update_campaign_analysis(copy_id, task_type="copywriting", eligible=True, exclusion_reasons=[], score=78.0, score_breakdown={})
+
+    worker = AutonomousWorker(cfg, storage)
+
+    # Cycle 1 should execute BOTH: copywriting FIRST (ready_for_approval) and video second (paused awaiting_source_material)
+    res1 = worker.run_cycle(include_public_cr=False, run_discovery=False, max_tasks=3)
+    executed = res1["executed_tasks"]
+    assert len(executed) == 2
+    assert executed[0]["campaign_id"] == copy_id
+    assert executed[0]["status"] == "ready_for_approval"
+    assert executed[1]["campaign_id"] == vid_id
+    assert executed[1]["status"] == "paused"
+
+    # Cycle 2 must NOT infinitely re-enqueue or re-execute the paused video campaign
+    res2 = worker.run_cycle(include_public_cr=False, run_discovery=False, max_tasks=3)
+    assert res2["executed_tasks"] == []
+
+    # Dropping matching footage into sources_dir automatically unblocks the paused video task
+    sources_dir = Path(cfg.get("storage.sources_dir"))
+    sources_dir.mkdir(parents=True, exist_ok=True)
+    fake_video = sources_dir / "vid-needs-source-1.mp4"
+    fake_video.write_bytes(b"placeholder")
+    unblocked = worker.resume_unblocked_source_tasks()
+    assert len(unblocked) == 1
+    unblocked_task = storage.get_task(unblocked[0])
+    assert unblocked_task is not None
+    assert unblocked_task["status"] == "queued"
+    assert unblocked_task["checkpoint"]["source_video"] == str(fake_video.resolve())
+
+    # Resilient loop test: transient exception on cycle 1 must NOT crash cycle 2
+    calls = {"n": 0}
+    orig_run_cycle = worker.run_cycle
+
+    def flaky_cycle(**kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("transient network blip")
+        return orig_run_cycle(include_public_cr=False, run_discovery=False, execute_next=False)
+
+    worker.run_cycle = flaky_cycle  # type: ignore[method-assign]
+    loop_res = worker.run_loop(
+        mode="continuous",
+        max_cycles=2,
+        include_public_cr=False,
+        execute_interval_override=0.05,
+    )
+    assert len(loop_res) == 2
+    assert "error" in loop_res[0]
+    assert "finished_at" in loop_res[1]
+
+
+def test_cli_defaults_to_continuous_one_command_start(tmp_path: Path, monkeypatch) -> None:
+    """Verify `whop-hunter` CLI parses one-command defaults (continuous, max_cycles=0, --once, --background)."""
+    import whop_hunter_cli
+
+    parser = whop_hunter_cli.build_parser()
+    args_default = parser.parse_args([])
+    assert args_default.command is None
+    assert args_default.max_cycles == 0
+    assert args_default.once is False
+    assert args_default.background is False
+
+    args_bg = parser.parse_args(["--background", "--no-dashboard", "--interval", "15"])
+    assert args_bg.background is True
+    assert args_bg.dashboard is False
+    assert args_bg.interval == 15.0
+
+    # End-to-end `--once --no-public --no-dashboard` in isolated temp data dir
+    monkeypatch.setenv("WHOP_HUNTER_DATA_DIR", str(tmp_path / "data"))
+    rc = whop_hunter_cli.main(["--once", "--no-public", "--no-dashboard"])
+    assert rc == 0
+    assert (tmp_path / "data" / "whop_hunter.db").exists()
+    assert (tmp_path / "data" / "sources").exists()
+

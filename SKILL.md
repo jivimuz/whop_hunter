@@ -1,20 +1,33 @@
 ---
 name: whop-hunter
-description: Autonomous Whop and Content Rewards campaign execution agent. Use this skill when the user asks to discover, evaluate, score, clip videos for, execute, submit, monitor, or track earnings from paid Whop or Content Rewards clipping, UGC, social media, design, writing, or research campaigns, or invokes /whop-hunter with any subcommand.
+description: One-command autonomous Whop and Content Rewards campaign execution plugin. Running /whop-hunter automatically bootstraps everything and loops continuously discovering, scoring, executing, clipping, QC-checking, preparing submissions, monitoring, and tracking earnings from paid Whop or Content Rewards campaigns.
 ---
-# Whop Hunter — Autonomous Campaign Execution Agent
+# Whop Hunter — One-Command Continuous Autonomous Campaign Agent
 
-Whop Hunter discovers legitimate paid campaigns across **Content Rewards** (`contentrewards.com`) and **Whop** (`whop.com`), evaluates profitability and eligibility with transparent evidence, produces short-form 9:16 video clips and modular campaign deliverables, enforces automated quality control and safety approval gates, tracks submission statuses, and accounts for actual vs. estimated revenue in a persistent resumable loop.
+Whop Hunter discovers legitimate paid campaigns across **Content Rewards** (`contentrewards.com`) and **Whop** (`whop.com`), evaluates profitability and eligibility with transparent evidence, produces short-form 9:16 video clips and modular campaign deliverables, enforces automated quality control and safety approval gates, tracks submission statuses, and accounts for actual vs. estimated revenue in a persistent, self-recovering continuous loop.
 
-## Prerequisites & Setup
+## One-Command Autonomous Launch (`/whop-hunter`)
 
-Before first execution, verify the local environment and initialize config/database:
+When the user invokes **`/whop-hunter`** (or asks to start hunting/running campaigns without a specific subcommand), execute the **Zero-Setup One-Command Continuous Loop** immediately—do **NOT** ask the user to run `setup`, `discover`, `analyze`, or `execute` one by one:
 
-```bash
-python3 scripts/setup.py --init-config
-```
+1. **Launch Everything in One Command**:
+   ```bash
+   python3 scripts/whop_hunter_cli.py --background
+   ```
+   This single command automatically:
+   - Bootstraps `~/.whop-hunter/config.yaml`, SQLite WAL database, workspaces, and watched source folder (`~/.whop-hunter/sources`) on first run.
+   - Starts the resilient **continuous autonomous loop** (`mode=continuous`, unbounded `max_cycles=0`) that repeats non-stop:
+     `DISCOVER -> ANALYZE & SCORE -> AUTO-UNBLOCK SOURCES -> EXECUTE ELIGIBLE CAMPAIGNS -> QC -> PREPARE SUBMISSIONS -> MONITOR -> TRACK REVENUE -> SLEEP -> REPEAT`
+   - Auto-starts the optional local live dashboard (`http://127.0.0.1:8787`) when `fastapi` + `uvicorn` are installed.
+   - Recovers automatically from transient network/API errors and saves checkpoints to SQLite across restarts.
+   - *(Foreground alternative in terminal: `whop-hunter` or `python3 scripts/whop_hunter_cli.py`)*
 
-Required tools: Python 3.10+, `ffmpeg` + `ffprobe`, and Python dependencies (`pip install pyyaml httpx beautifulsoup4 jsonschema pillow`). Optional enhancements: `faster-whisper` or `openai-whisper` (speech-to-text), `opencv-python` (speaker face tracking), `yt-dlp` (authorized source download), `fastapi` + `uvicorn` (optional local dashboard).
+2. **Automatic Chrome MCP Loop Augmentation (Zero API Key)**:
+   - If a **Chrome MCP server** is connected to the user's already logged-in Chrome browser, immediately perform an initial logged-in sync of `https://contentrewards.com/c/discover`, submissions, and balances via Chrome MCP and persist them with `python3 scripts/whop_hunter_cli.py ingest-snapshot --kind <campaigns|submissions|balances> --file <json>` so the background loop immediately scores and executes them too.
+   - Whenever the user drops authorized source footage into `~/.whop-hunter/sources/` (named with the campaign ID, external ID, or slug), the running loop automatically detects it, unblocks paused `video_clipping` tasks, clips 9:16 shorts with QC, and prepares submission packages on the next cycle.
+
+3. **Report Status & Keep Running**:
+   - After launching, check `python3 scripts/whop_hunter_cli.py status` and summarize for the user: worker PID, live dashboard URL, log path (`~/.whop-hunter/whop_hunter.log`), active/eligible campaigns, any tasks `ready_for_approval`, and how to stop (`/whop-hunter stop`) or pause (`/whop-hunter pause`).
 
 ## Command Routing (`/whop-hunter`)
 
@@ -22,19 +35,22 @@ Map user invocations directly to [whop_hunter_cli.py](./scripts/whop_hunter_cli.
 
 | Slash Command | CLI Invocation | Purpose |
 | --- | --- | --- |
-| `/whop-hunter` | `python3 scripts/whop_hunter_cli.py run --mode continuous --max-cycles 0` | Start continuous autonomous campaign worker |
-| `/whop-hunter discover` | `python3 scripts/whop_hunter_cli.py discover` | Discover live public campaigns & local feeds |
+| `/whop-hunter` | `python3 scripts/whop_hunter_cli.py --background` | **1-command start**: auto-bootstrap + continuous autonomous loop (+ dashboard) |
+| `/whop-hunter start` | `python3 scripts/whop_hunter_cli.py start` | Foreground continuous autonomous loop (default `max-cycles=0`) |
+| `/whop-hunter status` | `python3 scripts/whop_hunter_cli.py status` | Show live daemon PID, worker state, queue counts & summary |
+| `/whop-hunter logs` | `python3 scripts/whop_hunter_cli.py logs -n 80` | View recent output from the continuous worker loop |
+| `/whop-hunter pause` | `python3 scripts/whop_hunter_cli.py pause` | Pause continuous loop cleanly after current checkpoint |
+| `/whop-hunter resume` | `python3 scripts/whop_hunter_cli.py resume` | Resume paused continuous loop |
+| `/whop-hunter stop` | `python3 scripts/whop_hunter_cli.py stop [--emergency]` | Stop continuous worker and background daemon cleanly |
+| `/whop-hunter discover` | `python3 scripts/whop_hunter_cli.py discover` | Manual one-off discovery sweep |
 | `/whop-hunter analyze` | `python3 scripts/whop_hunter_cli.py analyze --top 15` | Score, filter, classify, and rank campaigns |
-| `/whop-hunter execute` | `python3 scripts/whop_hunter_cli.py execute [--campaign-id ID] [--source VIDEO]` | Execute or resume selected campaign task |
+| `/whop-hunter execute` | `python3 scripts/whop_hunter_cli.py execute [--campaign-id ID] [--source VIDEO]` | Execute or resume a specific campaign task |
 | `/whop-hunter clip` | `python3 scripts/whop_hunter_cli.py clip --source VIDEO --out DIR [--transcript SRT]` | Run 4-stage FFmpeg 9:16 video clipping & QC |
 | `/whop-hunter submit` | `python3 scripts/whop_hunter_cli.py submit --submission-id ID --post-url URL` | Validate policy/SLA and record submission |
 | `/whop-hunter monitor` | `python3 scripts/whop_hunter_cli.py monitor` | Check submission statuses & rejection lessons |
 | `/whop-hunter earnings` | `python3 scripts/whop_hunter_cli.py earnings [--sync-whop]` | Show staged earnings, costs, and net profit |
-| `/whop-hunter status` | `python3 scripts/whop_hunter_cli.py status` | Show worker state and queue counts |
-| `/whop-hunter pause` | `python3 scripts/whop_hunter_cli.py pause` | Pause autonomous worker cleanly |
-| `/whop-hunter resume` | `python3 scripts/whop_hunter_cli.py resume` | Resume paused worker from last checkpoint |
-| `/whop-hunter stop` | `python3 scripts/whop_hunter_cli.py stop [--emergency]` | Safely stop active workers |
 | `/whop-hunter report` | `python3 scripts/whop_hunter_cli.py report --period daily` | Generate daily/weekly/monthly Markdown report |
+| `/whop-hunter setup` | `python3 scripts/whop_hunter_cli.py setup` | Optional environment diagnostics check |
 | Chrome MCP plan | `python3 scripts/whop_hunter_cli.py chrome-plan <action>` | Emit Chrome MCP steps (`discover`, `inspect_campaign`, `join_campaign`, `submit_clip`, `sync_submissions`, `sync_balances`) |
 | Ingest Chrome data | `python3 scripts/whop_hunter_cli.py ingest-snapshot --kind <kind> --file <json>` | Persist campaigns, submissions, or balances read via Chrome MCP into SQLite |
 
@@ -52,7 +68,7 @@ By default (`whop.integration_mode: "chrome_mcp"`), Whop Hunter **does NOT requi
    - Never fabricate competition data, approval probabilities, dialogue, or timestamps.
    - Never classify `estimated` or `approved` rewards as received income. Only `paid_out` payouts count toward `Actual Net Profit = Actual Completed Payouts - Actual Operating Costs`.
 3. **Human Approval Gate (Hard Stop)**:
-   - Autonomously discovering, analyzing, downloading authorized footage, editing clips, running QC, and preparing submission packages is permitted.
+   - Autonomously looping to discover, analyze, download authorized footage, edit clips, produce deliverables, run QC, and prepare submission packages runs continuously without interrupting the user.
    - **STOP and request explicit user approval** before:
      - Publishing content publicly for the first time (`first_public_post`)
      - Accepting binding terms or purchases (`binding_terms`)
